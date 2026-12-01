@@ -252,7 +252,8 @@ on conflict (id) do update set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
-alter table storage.objects enable row level security;
+-- Supabase owns storage.objects and enables its RLS by default. The SQL editor
+-- role cannot ALTER that table, but can manage its policies.
 drop policy if exists wardrobe_images_select_own on storage.objects;
 create policy wardrobe_images_select_own on storage.objects for select to authenticated
   using (bucket_id = 'wardrobe-images'
