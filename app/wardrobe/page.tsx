@@ -28,6 +28,7 @@ export default function WardrobePage() {
   const [itemName, setItemName] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null)
 
   useEffect(() => {
     setMounted(true)
@@ -48,6 +49,8 @@ export default function WardrobePage() {
       return
     }
 
+    // セッションユーザーIDをstateに保存（INSERT時に使用）
+    setSessionUserId(sessionData.session.user.id)
     await fetchItems()
   }
 
@@ -118,12 +121,10 @@ export default function WardrobePage() {
 
       const aiAnalysis = aiResult?.analysis || {}
 
-      // ログインユーザーIDを取得（RLS ポリシー user_id = auth.uid() を満たすため必須）
-      const { data: userData } = await supabase.auth.getUser()
-      if (!userData?.user) throw new Error("ログインユーザーが特定できませんでした")
+      if (!sessionUserId) throw new Error("ログインセッションが無効です。もう一度ログインしてください。")
 
       const { error: insertError } = await supabase.from("wardrobe_items").insert({
-        user_id: userData.user.id,
+        user_id: sessionUserId,
         name: itemName || aiAnalysis.sub_category || "Untitled Item",
         category: aiAnalysis.category || "other",
         sub_category: aiAnalysis.sub_category || "",
