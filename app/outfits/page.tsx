@@ -111,9 +111,14 @@ export default function OutfitsPage() {
 
     setGenerating(true)
     try {
+      // ログインユーザーIDを取得（RLS ポリシー user_id = auth.uid() を満たすため必須）
+      const { data: userData } = await supabase.auth.getUser()
+      if (!userData?.user) throw new Error("ログインユーザーが特定できませんでした")
+
       const { data: outfitData, error: outfitError } = await supabase
         .from("outfits")
         .insert({
+          user_id: userData.user.id,
           name: aiOutfit.outfit_name || "AI生成コーデ",
           occasion: aiOutfit.occasion || "",
           is_ai_generated: true,

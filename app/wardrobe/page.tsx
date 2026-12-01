@@ -111,7 +111,12 @@ export default function WardrobePage() {
 
       const aiAnalysis = aiResult?.analysis || {}
 
+      // ログインユーザーIDを取得（RLS ポリシー user_id = auth.uid() を満たすため必須）
+      const { data: userData } = await supabase.auth.getUser()
+      if (!userData?.user) throw new Error("ログインユーザーが特定できませんでした")
+
       const { error: insertError } = await supabase.from("wardrobe_items").insert({
+        user_id: userData.user.id,
         name: itemName || aiAnalysis.sub_category || "Untitled Item",
         category: aiAnalysis.category || "other",
         sub_category: aiAnalysis.sub_category || "",
