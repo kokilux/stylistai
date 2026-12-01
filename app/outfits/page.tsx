@@ -5,6 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { invokeFunction } from "@/lib/supabase/functions"
+import { errorMessage } from "@/lib/supabase/errors"
 import { signedImageUrls, storagePath } from "@/lib/wardrobe-images"
 import { parseOutfit, type AIOutfit } from "@/supabase/functions/_shared/validation"
 import { ArrowRight, Shirt, Sparkles, Check, X } from "lucide-react"
@@ -86,7 +87,7 @@ export default function OutfitsPage() {
           setImageUrls(urls)
         }
       } catch (err: unknown) {
-        if (active) setError(err instanceof Error ? err.message : "データの取得に失敗しました")
+        if (active) setError(errorMessage(err, "データの取得に失敗しました"))
       } finally {
         if (active) setLoading(false)
       }
@@ -112,7 +113,7 @@ export default function OutfitsPage() {
       const outfit = parseOutfit(result?.outfit, new Set(wardrobeItems.map((item) => item.id)))
       setSelectedOutfit({ outfit, prompt: requestedPrompt })
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "コーデ生成に失敗しました")
+      setError(errorMessage(err, "コーデ生成に失敗しました"))
     } finally {
       setGenerating(false)
     }
@@ -138,7 +139,7 @@ export default function OutfitsPage() {
       setPrompt("")
       await refreshOutfits(sessionUserId)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "コーデの保存に失敗しました")
+      setError(errorMessage(err, "コーデの保存に失敗しました"))
     } finally {
       setSaving(false)
     }
@@ -154,7 +155,7 @@ export default function OutfitsPage() {
       try {
         await refreshOutfits(sessionUserId)
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : "データの再取得に失敗しました")
+        setError(errorMessage(err, "データの再取得に失敗しました"))
       }
     }
   }

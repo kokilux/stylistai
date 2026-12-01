@@ -38,6 +38,13 @@ describe("wardrobe load and upload", () => {
     expect(mocks.createSignedUrls).toHaveBeenCalledWith([`${userId}/a.jpg`], 3600)
   })
 
+  it("shows a useful error rather than a generic fetch failure on missing table grants", async () => {
+    mocks.order.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for table wardrobe_items" } })
+    render(<WardrobePage />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("データへのアクセス権がありません")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("permission denied for table")
+  })
+
   it("rejects unsupported files before uploading", async () => {
     render(<WardrobePage />)
     await screen.findByText("青いシャツ")

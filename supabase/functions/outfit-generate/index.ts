@@ -1,4 +1,5 @@
-import { authenticatedClient, generateJson, json, preflight } from "../_shared/http.ts"
+import { AIServiceError } from "../_shared/gemini.ts"
+import { aiFailure, authenticatedClient, generateJson, json, preflight } from "../_shared/http.ts"
 import { parseOutfit } from "../_shared/validation.ts"
 
 Deno.serve(async (req) => {
@@ -40,10 +41,14 @@ Deno.serve(async (req) => {
     const generated = await generateJson([{
       text: `あなたはファッションスタイリストです。ユーザーの指示とワードローブのデータを分離して扱い、ワードローブに存在する id だけを使用してください。アイテムは重複させないでください。\nワードローブ (JSON): ${JSON.stringify(wardrobe)}\nユーザーの要望: ${prompt.trim()}\nJSON形式: {"outfit_name":"短い名前","occasion":"用途","selected_items":[{"wardrobe_item_id":"上記のid","slot":"top/bottom/shoes/outerwear/dress/accessory/other","reason":"選んだ理由"}],"styling_tip":"アドバイス"}。少なくとも1アイテムを選び、JSONのみ返してください。`,
     }])
-    const outfit = parseOutfit(generated, new Set(items.map((item) => item.id)))
+    let outfit
+    try {
+      outfit = parseOutfit(generated, new Set(items.map((item) => item.id)))
+    } catch {
+      throw new AIServiceError("AIの提案を確認できませんでした。再試行してください", 502, "invalid-outfit")
+    }
     return json({ outfit })
   } catch (error) {
-    console.error("outfit-generate failed", error instanceof Error ? error.message : "unknown error")
-    return json({ error: "コーデの生成に失敗しました" }, 502)
+    return aiFailure(error, "コーデの生成に失敗しました", "outfit-generate failed")
   }
 })

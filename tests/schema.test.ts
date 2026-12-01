@@ -60,9 +60,32 @@ it("installs twice, backfills profiles, enforces ownership and saves outfits ato
       `${alice}/top.jpg`, `${bob}/top.jpg`,
     ])
 
+    // Test the SQL privileges supplied by schema.sql itself. The previous
+    // test granted ALL on public tables, masking a production 42501 error.
+    const grants = await db.query<{
+      wardrobe_select: boolean; wardrobe_insert: boolean; outfits_select: boolean;
+      outfits_insert: boolean; outfit_items_select: boolean; outfit_items_insert: boolean;
+      profiles_select: boolean; quota_select: boolean; anon_wardrobe_select: boolean;
+    }>(`select
+      has_table_privilege('authenticated', 'public.wardrobe_items', 'SELECT') as wardrobe_select,
+      has_table_privilege('authenticated', 'public.wardrobe_items', 'INSERT') as wardrobe_insert,
+      has_table_privilege('authenticated', 'public.outfits', 'SELECT') as outfits_select,
+      has_table_privilege('authenticated', 'public.outfits', 'INSERT') as outfits_insert,
+      has_table_privilege('authenticated', 'public.outfit_items', 'SELECT') as outfit_items_select,
+      has_table_privilege('authenticated', 'public.outfit_items', 'INSERT') as outfit_items_insert,
+      has_table_privilege('authenticated', 'public.profiles', 'SELECT') as profiles_select,
+      has_table_privilege('authenticated', 'public.ai_usage', 'SELECT') as quota_select,
+      has_table_privilege('anon', 'public.wardrobe_items', 'SELECT') as anon_wardrobe_select`)
+    expect(grants.rows[0]).toEqual({
+      wardrobe_select: true, wardrobe_insert: true, outfits_select: true,
+      outfits_insert: true, outfit_items_select: true, outfit_items_insert: true,
+      profiles_select: true, quota_select: false, anon_wardrobe_select: false,
+    })
+    // Supabase already grants auth/storage schema privileges; the PGlite
+    // stubs need them for the policies and storage fixture only.
     await db.exec(`
-      grant usage on schema public, auth, storage to authenticated;
-      grant select, insert, update, delete on all tables in schema public, storage to authenticated;
+      grant usage on schema auth, storage to authenticated;
+      grant select, insert, delete on storage.objects to authenticated;
       grant execute on function auth.uid() to authenticated;
       grant execute on function storage.foldername(text) to authenticated;
       set role authenticated;
@@ -101,12 +124,12 @@ it("installs twice, backfills profiles, enforces ownership and saves outfits ato
     expect((await db.query<{ allowed: boolean }>("select public.consume_ai_quota('outfit') as allowed")).rows[0].allowed).toBe(true)
     await expect(db.query("insert into public.ai_usage (user_id, action) values ($1, 'outfit')", [bob])).rejects.toThrow()
 
-    // Supabase normally grants table access to anon too; RLS must still hide
-    // user data, and the write RPC must not be executable by anon.
+    // Even if another migration accidentally grants anonymous read access,
+    // RLS must still hide user data and write RPCs must remain inaccessible.
     await db.exec(`
       reset role;
-      grant usage on schema public, auth, storage to anon;
-      grant select on all tables in schema public, storage to anon;
+      grant usage on schema auth, storage to anon;
+      grant select on public.wardrobe_items, storage.objects to anon;
       grant execute on function auth.uid() to anon;
       grant execute on function storage.foldername(text) to anon;
       set request.jwt.claim.sub = '';

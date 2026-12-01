@@ -1,4 +1,5 @@
-import { authenticatedClient, generateJson, json, preflight } from "../_shared/http.ts"
+import { AIServiceError } from "../_shared/gemini.ts"
+import { aiFailure, authenticatedClient, generateJson, json, preflight } from "../_shared/http.ts"
 import { encodeBase64, isOwnedImagePath, parseAnalysis } from "../_shared/validation.ts"
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // must match the Storage bucket limit
@@ -29,13 +30,18 @@ Deno.serve(async (req) => {
     if (quotaError) throw quotaError
     if (!allowed) return json({ error: "AIの利用回数上限（1時間に10回）に達しました" }, 429)
 
-    const analysis = parseAnalysis(await generateJson([
+    const generated = await generateJson([
       { text: "服の画像を解析し、JSONのみで返してください。category は tops/bottoms/shoes/outerwear/dresses/accessories/other、sub_category は短い名称、colors は [{name, hex: #RRGGBB}]、season は spring/summer/autumn/winter の配列、occasion_tags は casual/office/date/formal の配列、ai_confidence は 0-100 の数値にしてください。" },
       { inlineData: { mimeType: image.type, data: encodeBase64(new Uint8Array(await image.arrayBuffer())) } },
-    ]))
+    ])
+    let analysis
+    try {
+      analysis = parseAnalysis(generated)
+    } catch {
+      throw new AIServiceError("AIの解析結果を確認できませんでした。再試行してください", 502, "invalid-analysis")
+    }
     return json({ analysis })
   } catch (error) {
-    console.error("wardrobe-analyze failed", error instanceof Error ? error.message : "unknown error")
-    return json({ error: "画像の解析に失敗しました" }, 502)
+    return aiFailure(error, "画像の解析に失敗しました", "wardrobe-analyze failed")
   }
 })

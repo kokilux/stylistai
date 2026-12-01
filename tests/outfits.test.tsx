@@ -43,6 +43,13 @@ describe("outfit generation and persistence", () => {
     }))
   })
 
+  it("reports an authenticated read permission failure without exposing SQL details", async () => {
+    mocks.outfitsOrder.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for table outfits" } })
+    render(<OutfitsPage />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("データへのアクセス権がありません")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("permission denied for table")
+  })
+
   it("refuses a model response that references a nonexistent item", async () => {
     mocks.invoke.mockResolvedValue({ data: { outfit: {
       outfit_name: "偽物", selected_items: [{ wardrobe_item_id: "not-owned", slot: "top" }],
