@@ -49,7 +49,7 @@ npm run build           # 要 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_AN
 
 ## デプロイと既知の制限
 
-Vercel には `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` のみ設定し、Edge Function とスキーマは Supabase 側へ別途適用してください。`.env.example` の `SUPABASE_SERVICE_ROLE_KEY` は移行時だけ使います。
+Vercel の **Production と Preview の両方**に `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` を設定し、各 URL が意図した Supabase プロジェクトを指すことをデプロイ前に照合してください。Preview は Production の環境変数を引き継ぎません（未設定のビルドは失敗します）。開発用と本番用のプロジェクトを分け、Preview から本番データへ書き込ませないことを推奨します。既存の Vercel 設定が別アプリの Supabase を指している場合は、そのプロジェクトにこのスキーマを適用しないでください。DB のバックアップ・公開画像の移行・スキーマと Edge Functions の適用を完了するまで、アプリだけを本番へデプロイしないでください。`.env.example` の `SUPABASE_SERVICE_ROLE_KEY` は移行時だけ使います。
 
 - AI への呼び出しは認証・サイズ・所有権と **ユーザー別の 10 回/時（解析とコーデそれぞれ）** で制限しています。複数アカウントによる濫用を防ぐ IP/プロジェクト全体のコスト上限は未実装です。公開運用前に追加してください。
 - アップロード画像の MIME/容量は検証しますが、マルウェア/不適切画像の検査はありません。画像を扱う運用要件に応じて追加してください。

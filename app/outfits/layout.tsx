@@ -1,5 +1,7 @@
 import Nav from "@/components/nav"
 
+export const dynamic = "force-dynamic"
+
 export const metadata = {
   title: "AIコーデ作成 | stylistai",
   description: "ワードローブからAIが最適なコーディネートを提案",
