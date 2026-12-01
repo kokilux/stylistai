@@ -1,4 +1,4 @@
-"use strict"
+"use client"
 
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"

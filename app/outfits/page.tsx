@@ -1,4 +1,4 @@
-"use strict"
+"use client"
 
 import { useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
@@ -225,7 +225,7 @@ export default function OutfitsPage() {
                 <h4 className="font-medium mb-2">スタイリングアドバイス</h4>
                 <p className="text-sm">{selectedOutfit.styling_tip}</p>
               </div>
-            </div>
+            )}
             <div className="flex gap-3">
               <button
                 onClick={() => saveOutfit(selectedOutfit)}
@@ -270,9 +270,7 @@ export default function OutfitsPage() {
                       src={item.image_url}
                       alt={item.name}
                       className="w-16 h-16 object-cover border-r border-white group-hover:border-transparent"
-                    >
-                      {item}
-                    </img>
+                    />
                   ))}
                   {items.length > 4 && (
                     <div className="w-16 h-16 bg-muted flex items-center justify-center text-xs text-muted-foreground">
