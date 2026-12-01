@@ -35,12 +35,19 @@ export default function WardrobePage() {
   }, [])
 
   const loadData = async () => {
-    const { data: sessionData } = await supabase.auth.getSession()
     if (!mounted) return
-    if (!sessionData.session) {
+
+    // セッションを強制リフレッシュ（クッキーからトークンを確実に取得）
+    const { data: sessionData, error: sessionError } =
+      await supabase.auth.refreshSession()
+
+    if (!mounted) return
+
+    if (sessionError || !sessionData.session) {
       router.push("/auth")
       return
     }
+
     await fetchItems()
   }
 

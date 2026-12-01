@@ -21,9 +21,13 @@ export default function OutfitsPage() {
     mountedRef.current = true
 
     const checkAuthAndFetch = async () => {
-      const { data } = await supabase.auth.getSession()
+      // セッションを強制リフレッシュ（クッキーからトークンを確実に取得）
+      const { data: sessionData, error: sessionError } =
+        await supabase.auth.refreshSession()
+
       if (!mountedRef.current) return
-      if (!data.session) {
+
+      if (sessionError || !sessionData.session) {
         router.push("/auth")
         return
       }
