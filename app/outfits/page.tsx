@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { ArrowRight, Shirt, Sparkles, Check, X } from "lucide-react"
@@ -15,13 +15,14 @@ export default function OutfitsPage() {
   const [prompt, setPrompt] = useState("")
   const [selectedOutfit, setSelectedOutfit] = useState<any>(null)
   const [error, setError] = useState<string | null>(null)
+  const mountedRef = useRef(true)
 
   useEffect(() => {
-    let mounted = true
+    mountedRef.current = true
 
     const checkAuthAndFetch = async () => {
       const { data } = await supabase.auth.getSession()
-      if (!mounted) return
+      if (!mountedRef.current) return
       if (!data.session) {
         router.push("/auth")
         return
@@ -33,7 +34,7 @@ export default function OutfitsPage() {
     checkAuthAndFetch()
 
     return () => {
-      mounted = false
+      mountedRef.current = false
     }
   }, [])
 
@@ -43,7 +44,17 @@ export default function OutfitsPage() {
       .select("*")
       .order("created_at", { ascending: false })
 
-    if (!error) setWardrobeItems(data || [])
+    if (!mountedRef.current) return
+
+    if (error) {
+      if (error.message?.includes("row-level security")) {
+        setError("ログインセッションが無効です。もう一度ログインしてください。")
+      } else if (error.message) {
+        setError(error.message)
+      }
+    } else {
+      setWardrobeItems(data || [])
+    }
   }
 
   const fetchOutfits = async () => {
@@ -52,7 +63,17 @@ export default function OutfitsPage() {
       .select(`, outfit_items(*, wardrobe_items(*))`)
       .order("created_at", { ascending: false })
 
-    if (!error) setOutfits(data || [])
+    if (!mountedRef.current) return
+
+    if (error) {
+      if (error.message?.includes("row-level security")) {
+        setError("ログインセッションが無効です。もう一度ログインしてください。")
+      } else if (error.message) {
+        setError(error.message)
+      }
+    } else {
+      setOutfits(data || [])
+    }
     setLoading(false)
   }
 
