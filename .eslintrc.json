@@ -1,0 +1,12 @@
+{
+  "extends": ["next/core-web-vitals", "next/typescript"],
+  "rules": {
+    "@next/next/no-img-element": "off"
+  },
+  "overrides": [
+    {
+      "files": ["supabase/functions/**/*.ts"],
+      "globals": { "Deno": "readonly" }
+    }
+  ]
+}

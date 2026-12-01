@@ -1,83 +1,41 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
+import { authenticatedClient, generateJson, json, preflight } from "../_shared/http.ts"
+import { encodeBase64, isOwnedImagePath, parseAnalysis } from "../_shared/validation.ts"
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // must match the Storage bucket limit
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"])
 
-serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return preflight()
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405)
 
   try {
-    const { imageUrl } = await req.json()
-    const key = Deno.env.get('GEMINI_API_KEY')
-
-    if (!key) {
-      return new Response(JSON.stringify({ error: 'GEMINI_API_KEY not configured' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    const auth = await authenticatedClient(req)
+    if (!auth) return json({ error: "Authentication required" }, 401)
+    const body = await req.json().catch(() => null)
+    if (!isOwnedImagePath(body?.imagePath, auth.user.id)) {
+      return json({ error: "Invalid image path" }, 400)
     }
+    if (!Deno.env.get("GEMINI_API_KEY")) return json({ error: "AI is not configured" }, 503)
 
-    const imgRes = await fetch(imageUrl)
-    if (!imgRes.ok) {
-      return new Response(JSON.stringify({ error: 'Failed to fetch image' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    // Storage download uses the caller's JWT, so the Storage SELECT policy also
+    // verifies ownership. Never fetch an arbitrary client-supplied URL (SSRF).
+    const { data: image, error } = await auth.supabase.storage
+      .from("wardrobe-images").download(body.imagePath)
+    if (error || !image) return json({ error: "Image not found" }, 404)
+    if (image.size > MAX_IMAGE_BYTES || !IMAGE_TYPES.has(image.type)) {
+      return json({ error: "Unsupported image" }, 400)
     }
-    const buf = await imgRes.arrayBuffer()
-    const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)))
-    const ct = imgRes.headers.get('content-type') || 'image/jpeg'
+    const { data: allowed, error: quotaError } = await auth.supabase.rpc("consume_ai_quota", { p_action: "analyze" })
+    if (quotaError) throw quotaError
+    if (!allowed) return json({ error: "AIの利用回数上限（1時間に10回）に達しました" }, 429)
 
-    const geminiRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: '服の画像を解析してJSONで返してください。category: tops/bottoms/shoes/outerwear/dresses/accessories/other, sub_category, colors: [{name, hex}], season: [spring/summer/autumn/winter], occasion_tags: [casual/office/date/formal], ai_confidence: 0-100。JSONのみ返してください。',
-                },
-                { inlineData: { mimeType: ct, data: b64 } },
-              ],
-            },
-          ],
-        }),
-      }
-    )
-
-    if (!geminiRes.ok) {
-      const t = await geminiRes.text()
-      return new Response(JSON.stringify({ error: 'Gemini failed', detail: t }), {
-        status: geminiRes.status,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const result = await geminiRes.json()
-    const text = result.candidates?.[0]?.content?.parts?.[0]?.text || '{}'
-
-    let parsed
-    try {
-      parsed = JSON.parse(text)
-    } catch {
-      const m = text.match(/\{[\s\S]*\}/)
-      parsed = m ? JSON.parse(m[0]) : { category: 'other', ai_confidence: 50 }
-    }
-
-    return new Response(JSON.stringify({ success: true, analysis: parsed }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
-  } catch (e) {
-    return new Response(JSON.stringify({ error: e.message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    const analysis = parseAnalysis(await generateJson([
+      { text: "服の画像を解析し、JSONのみで返してください。category は tops/bottoms/shoes/outerwear/dresses/accessories/other、sub_category は短い名称、colors は [{name, hex: #RRGGBB}]、season は spring/summer/autumn/winter の配列、occasion_tags は casual/office/date/formal の配列、ai_confidence は 0-100 の数値にしてください。" },
+      { inlineData: { mimeType: image.type, data: encodeBase64(new Uint8Array(await image.arrayBuffer())) } },
+    ]))
+    return json({ analysis })
+  } catch (error) {
+    console.error("wardrobe-analyze failed", error instanceof Error ? error.message : "unknown error")
+    return json({ error: "画像の解析に失敗しました" }, 502)
   }
 })

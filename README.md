@@ -1,90 +1,59 @@
 # stylistai
 
-Atricent（アトリセント）を逆エンジニアリングし、Superpower モードで 0 から再構築する AI パーソナルスタイリスト × デジタルワードローブ アプリの設計・スターターです。
+自分の服の写真を登録し、AI にコーデを提案してもらう Next.js / Supabase の MVP です。
 
-## 概要
+**実装済み:** メール認証（確認メール・パスワード再設定対応）、任意設定の Google/Apple OAuth、非公開ワードローブ画像（最大 5 MB）、Gemini による服の分類とコーデ提案、コーデの保存・削除。**未実装:** バーチャル試着、ソーシャル、ショッピング、課金、IP/全体単位の AI 利用量制限。これらは [将来構想](docs/ATRICENT_REVERSE_ENGINEERING_AND_SUPERPOWER_DESIGN.md) であり、現行アプリの機能ではありません。
 
-- **AI パーソナルスタイリスト** — チャットでコーデ相談、ワードローブからの組み立て、ブランド商品レコメンド
-- **デジタルワードローブ** — 服の写真アップロード → AI 自動分類・タグ付け・価値トラッキング
-- **AI コーデ作成** — 説明から自動組み立て、またはドラッグ&ドロップで手動作成
-- **バーチャルトライオン** — 自分の写真にコーデを合成プレビュー
-- **ソーシャルフィード (Fit Check)** — コーデ投稿・いいね・コメント・ショッパブルポスト
-- **ショッピング統合** — 3,000+ ブランドカタログ、Find Similar、Pack My Bag
-- **Atricent+ / クリエイター** — サブスクリプション、10% コミッションショップ
+## セットアップ
 
-## リポジトリ構成
+Node.js 22 以上と Supabase プロジェクトが必要です。
 
-```
-docs/ATRICENT_REVERSE_ENGINEERING_AND_SUPERPOWER_DESIGN.md  # 逆エンジニアリング報告書 + 超強力設計
-supabase/schema.sql                                          # PostgreSQL DDL (RLS 付き)
-package.json                                                 # Next.js 15 + TypeScript スタター
-README.md                                                    # 本ファイル
-```
+1. `npm ci` を実行し、`.env.example` を参考に `.env.local` に **`NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY`** を設定します。公開可能なキーのみを Next.js に渡してください。
+2. Supabase の SQL Editor で [`supabase/schema.sql`](supabase/schema.sql) を実行します。テーブル、Auth ユーザー作成時のプロフィール補完、RLS、非公開 Storage バケット、コーデ保存用 RPC と AI 利用回数制限（機能ごとに 1 時間 10 回）を作ります。**既存の公開画像がある場合は先に下記の移行を実施**してください。SQL は既存環境にも再適用できます。
+3. Supabase Dashboard → Authentication → URL Configuration で公開アプリの Site URL と `https://<app-domain>/auth/callback`、`https://<app-domain>/auth/callback?next=/auth/reset-password` を Redirect URLs に登録します。ローカル開発時は `http://localhost:3000` の同じ 2 パスも登録します。Google / Apple を使う場合のみ各 OAuth provider を有効化してください。メール確認やパスワード再設定のリンクは、既定の PKCE メールフローではリンクを発行したブラウザで開いてください。別端末でも確認したい場合は Supabase のメールテンプレートを token_hash 方式に変更します（`/auth/callback` は `token_hash` と `type` にも対応）。
+4. Supabase Edge Function secrets に **`GEMINI_API_KEY`**（必要なら `GEMINI_MODEL`、既定値 `gemini-2.5-flash`）を設定し、`wardrobe-analyze` と `outfit-generate` をデプロイします。Supabase CLI を使う例:
 
-## セットアップ手順
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref <your-project-ref>
+   npx supabase functions deploy wardrobe-analyze
+   npx supabase functions deploy outfit-generate
+   ```
 
-### 1. Supabase プロジェクトの作成
+   Edge Functions の JWT 検証を無効化しないでください。関数内でもユーザーを検証し、DB / Storage をそのユーザーの JWT で読み取ります。API キーは Supabase 側の Secrets に保存し、**`.env.local` の `NEXT_PUBLIC_*` に入れない**でください。
+5. `npm run dev` で起動します。画像は本人のフォルダーにアップロードされ、DB には URL ではなくバケット内の相対パスが保存されます。表示用の署名付き URL は一時的（1 時間）です。
 
-連携済みの Supabase コネクタを使ってプロジェクトを作成し、スキーマを適用します。
+### 既存の公開画像からの移行
 
-```bash
-# 組織一覧を確認
-# (Connector: supabase → list_organizations)
-
-# プロジェクト作成 (例: 東京リージョン, free プラン)
-# (Connector: supabase → create_project)
-#   name: "stylistai", organization_id: <org-id>, region: "ap-northeast-1",
-#   db_pass: <強力なパスワード>, plan: "free"
-
-# スキーマ適用
-# (Connector: supabase → execute_query または create_migration)
-#   supabase/schema.sql の内容を実行
-```
-
-### 2. 環境変数
-
-`.env.local` を作成:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=<your-supabase-project-url>
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-supabase-anon-key>
-SUPABASE_SERVICE_ROLE_KEY=<your-supabase-service-role-key>
-
-ANTHROPIC_API_KEY=<your-anthropic-api-key>      # AI スタイリスト用
-OPENAI_API_KEY=<your-openai-api-key>            # 代替/補助
-STRIPE_SECRET_KEY=<your-stripe-secret-key>      # Atricent+ サブスク
-STRIPE_WEBHOOK_SECRET=<your-stripe-webhook-secret>
-```
-
-### 3. アプリ起動
+以前のアプリは画像を公開バケット直下に保存していました。今回のスキーマはバケットを **private** に切り替え、所有者の `<user-id>/` フォルダーへのアクセスのみ許可します。**既存の画像がある環境では、スキーマを再適用する前に** DB と Storage をバックアップし、以下を管理者の端末で実行してください。
 
 ```bash
-npm install
-npm run dev
-# http://localhost:3000 で起動
+# .env.local に NEXT_PUBLIC_SUPABASE_URL と SUPABASE_SERVICE_ROLE_KEY を一時的に設定
+node --env-file=.env.local scripts/migrate-wardrobe-images.mjs           # dry run
+node --env-file=.env.local scripts/migrate-wardrobe-images.mjs --apply   # 実行
 ```
 
-### 4. Vercel へデプロイ
+スクリプトは公開 URL / 直下の画像を所有者フォルダーに移動し、DB の `image_url`（同じ画像を指す場合 `clean_image_url` も）を更新します。知らないドメイン・所有者の異なるパスはスキップして失敗扱いにします。**失敗が 0 件で画像を確認できてから** `supabase/schema.sql` を適用してください。キーはクライアントや Vercel に渡さず、作業後に `.env.local` から削除してください。稼働中の書き込みと並行して移行しないでください。
 
-連携済みの Vercel コネクタでプロジェクトを作成し、Git リポジトリを接続:
+## 開発・確認
 
 ```bash
-# (Connector: vercel → create_project)
-#   name: "stylistai", framework: "nextjs",
-#   git_repository: { type: "github", repo: "<owner>/stylistai" },
-#   build_command: "next build", install_command: "npm install",
-#   output_directory: ".next", root_directory: "."
+npm run lint            # 対話なしの ESLint
+npm test                # UI / AI 応答検証 / PostgreSQL RLS・RPC (PGlite)
+npm run typecheck       # Next.js / TypeScript
+npm run typecheck:edge  # Deno Edge Functions の型検査
+npm run build           # 要 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY
 ```
 
-環境変数は Vercel ダッシュボード or `create_env_var` で設定します。
+`.github/workflows/ci.yml` は PR と main の push でこれらを実行します。CI のビルドはダミーの公開キーを使います。DB テストは PGlite 上で Supabase の Auth/Storage のテーブルを模したもので、**実際の Supabase ステージング環境での E2E テストはまだありません**。
 
-## 設計哲学 (Superpower Mode)
+## デプロイと既知の制限
 
-AI ネイティブ / ワードローブ・ファースト / クロスプラットフォーム(Web+iOS+Android) /
-ソーシャルコマース / クリエイターエコノミー / セキュリティ・プライバシー最優先
+Vercel の **Production と Preview の両方**に `NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY` を設定し、各 URL が意図した Supabase プロジェクトを指すことをデプロイ前に照合してください。Preview は Production の環境変数を引き継ぎません（未設定のビルドは失敗します）。開発用と本番用のプロジェクトを分け、Preview から本番データへ書き込ませないことを推奨します。既存の Vercel 設定が別アプリの Supabase を指している場合は、そのプロジェクトにこのスキーマを適用しないでください。DB のバックアップ・公開画像の移行・スキーマと Edge Functions の適用を完了するまで、アプリだけを本番へデプロイしないでください。`.env.example` の `SUPABASE_SERVICE_ROLE_KEY` は移行時だけ使います。
 
-詳細は `docs/ATRICENT_REVERSE_ENGINEERING_AND_SUPERPOWER_DESIGN.md` を参照してください。
+- AI への呼び出しは認証・サイズ・所有権と **ユーザー別の 10 回/時（解析とコーデそれぞれ）** で制限しています。複数アカウントによる濫用を防ぐ IP/プロジェクト全体のコスト上限は未実装です。公開運用前に追加してください。
+- アップロード画像の MIME/容量は検証しますが、マルウェア/不適切画像の検査はありません。画像を扱う運用要件に応じて追加してください。
+- 写真 URL は 1 時間で失効するため、長時間ページを開いたままの場合は再読み込みが必要です。
+- `npm audit` では Next.js 15 が内部で使う古い PostCSS の警告が残ります。Next.js 16 への移行時に互換性を確認して対処してください。
 
-## ライセンス
-
-Private / 内部利用を想定。
+ライセンス: Private / 内部利用。

@@ -1,18 +1,5 @@
-"use client"
-
 import Link from "next/link"
-import { usePathname } from "next/navigation"
-import {
-  Sparkles,
-  Shirt,
-  LayoutGrid,
-  Camera,
-  Users,
-  ArrowRight,
-  CheckCircle2,
-  Image,
-  Wand2,
-} from "lucide-react"
+import { Sparkles, Camera, ArrowRight, CheckCircle2, Wand2 } from "lucide-react"
 
 const features = [
   {
@@ -26,18 +13,6 @@ const features = [
     title: "AI コーデ作成",
     description:
       "「デートに着ていく春コーデ」と伝えるだけ。ワードローブからAIが最適な組み合わせを提案。",
-  },
-  {
-    icon: Image,
-    title: "バーチャルトライオン",
-    description:
-      "自分の写真にコーデを合成。購入前のフィット不安を解消し、失敗しない買い物を。",
-  },
-  {
-    icon: Users,
-    title: "ソーシャルシェア",
-    description:
-      "作ったコーデを投稿して、いいねやコメントをもらおう。他のユーザーの着こなしからインスピレーションを。",
   },
 ]
 
@@ -55,13 +30,11 @@ const steps = [
   {
     number: "03",
     title: "着て出かける",
-    description: "提案されたコーデを着て、毎日をもっと楽しく。バーチャル試着もできます。",
+    description: "気に入った組み合わせを保存して、毎日の服選びに役立てましょう。",
   },
 ]
 
 export default function HomePage() {
-  const pathname = usePathname()
-
   return (
     <div className="min-h-screen bg-background">
       {/* ナビゲーション */}
@@ -75,17 +48,13 @@ export default function HomePage() {
             <div className="hidden md:flex items-center gap-6">
               <Link
                 href="/wardrobe"
-                className={`text-sm font-medium transition-colors ${
-                  pathname === "/wardrobe" ? "text-primary" : "text-muted-foreground hover:text-primary"
-                }`}
+                className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
               >
                 ワードローブ
               </Link>
               <Link
                 href="/outfits"
-                className={`text-sm font-medium transition-colors ${
-                  pathname === "/outfits" ? "text-primary" : "text-muted-foreground hover:text-primary"
-                }`}
+                className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
               >
                 AIコーデ
               </Link>
@@ -182,7 +151,7 @@ export default function HomePage() {
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid md:grid-cols-2 gap-6 max-w-3xl mx-auto">
             {features.map((feature, idx) => (
               <div
                 key={idx}
