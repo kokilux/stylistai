@@ -76,7 +76,12 @@ create index if not exists outfit_items_wardrobe_idx
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  insert into public.profiles (id, email) values (new.id, new.email)
+  -- Preserve the existing project's display name/avatar mapping for OAuth
+  -- accounts while making profile creation idempotent for every Auth user.
+  insert into public.profiles (id, email, display_name, avatar_url)
+  values (new.id, new.email,
+          new.raw_user_meta_data->>'full_name',
+          new.raw_user_meta_data->>'avatar_url')
     on conflict (id) do nothing;
   return new;
 end;

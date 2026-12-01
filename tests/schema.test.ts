@@ -13,7 +13,8 @@ it("installs twice, backfills profiles, enforces ownership and saves outfits ato
     await db.exec(`
       create schema auth; create schema storage;
       create role authenticated; create role anon;
-      create table auth.users (id uuid primary key, email text);
+      create table auth.users (id uuid primary key, email text,
+        raw_user_meta_data jsonb not null default '{}'::jsonb);
       create function auth.uid() returns uuid language sql stable as $$
         select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
@@ -38,10 +39,17 @@ it("installs twice, backfills profiles, enforces ownership and saves outfits ato
     expect(bucket.rows[0]).toMatchObject({ public: false, file_size_limit: 5242880 })
 
     // The trigger repairs new users; the backfill runs for pre-existing ones.
-    await db.query("insert into auth.users (id, email) values ($1, $2), ($3, $4)", [alice, "a@example.com", bob, "b@example.com"])
+    await db.query(
+      "insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3::jsonb), ($4, $5, $6::jsonb)",
+      [alice, "a@example.com", JSON.stringify({ full_name: "Alice", avatar_url: "https://example.com/avatar.jpg" }),
+        bob, "b@example.com", "{}"]
+    )
     await db.exec(schema)
-    const profiles = await db.query<{ id: string }>("select id from public.profiles order by id")
+    const profiles = await db.query<{ id: string; display_name: string; avatar_url: string }>(
+      "select id, display_name, avatar_url from public.profiles order by id"
+    )
     expect(profiles.rows.map((profile) => profile.id)).toEqual([alice, bob])
+    expect(profiles.rows[0]).toMatchObject({ display_name: "Alice", avatar_url: "https://example.com/avatar.jpg" })
 
     await db.query("insert into public.wardrobe_items (user_id, name) values ($1, 'Alice top'), ($2, 'Bob top')", [alice, bob])
     const items = await db.query<{ id: string; user_id: string }>("select id, user_id from public.wardrobe_items order by user_id")
