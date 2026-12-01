@@ -1,11 +1,13 @@
 "use client"
 
 import { useState, useEffect, useCallback } from "react"
+import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { Plus, Camera, Shirt, Tag, RefreshCw } from "lucide-react"
 
 export default function WardrobePage() {
   const supabase = createClient()
+  const router = useRouter()
   const [items, setItems] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
@@ -16,6 +18,14 @@ export default function WardrobePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const checkAuth = async () => {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session) {
+        router.push("/auth")
+        return
+      }
+    }
+    checkAuth()
     fetchItems()
   }, [])
 
