@@ -217,6 +217,17 @@ create table if not exists public.ai_usage (
 );
 alter table public.ai_usage enable row level security;
 
+-- RLS filters rows; it does not grant SQL table privileges. The existing
+-- project had policies but no grants, so every authenticated PostgREST read
+-- failed with permission denied. Grant only the operations the app uses.
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert, update, delete on public.wardrobe_items, public.outfits to authenticated;
+grant select, insert, delete on public.outfit_items to authenticated;
+-- Never allow direct reads or writes to the quota counter, even if the
+-- project's default privileges grant access to newly created public tables.
+revoke all on public.ai_usage from public, anon, authenticated;
+
 create or replace function public.consume_ai_quota(p_action text)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { invokeFunction } from "@/lib/supabase/functions"
+import { errorMessage } from "@/lib/supabase/errors"
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, signedImageUrls, storagePath, WARDROBE_BUCKET } from "@/lib/wardrobe-images"
 import { parseAnalysis, type Analysis } from "@/supabase/functions/_shared/validation"
 import { Plus, Camera, RefreshCw, LayoutGrid } from "lucide-react"
@@ -71,7 +72,7 @@ export default function WardrobePage() {
           setImageUrls(urls)
         }
       } catch (err: unknown) {
-        if (active) setError(err instanceof Error ? err.message : "データの取得に失敗しました")
+        if (active) setError(errorMessage(err, "データの取得に失敗しました"))
       } finally {
         if (active) setLoading(false)
       }
@@ -140,7 +141,7 @@ export default function WardrobePage() {
       clearFile()
       await refreshItems(sessionUserId)
     } catch (err: unknown) {
-      let message = err instanceof Error ? err.message : "アップロードに失敗しました"
+      let message = errorMessage(err, "アップロードに失敗しました")
       if (uploadedPath) {
         const { error: cleanupError } = await supabase.storage.from(WARDROBE_BUCKET).remove([uploadedPath])
         if (cleanupError) message += "（画像の後片付けにも失敗しました）"
@@ -167,7 +168,7 @@ export default function WardrobePage() {
     try {
       await refreshItems(sessionUserId)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "データの再取得に失敗しました")
+      setError(errorMessage(err, "データの再取得に失敗しました"))
     }
   }
 

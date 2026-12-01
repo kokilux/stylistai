@@ -9,7 +9,7 @@
 Node.js 22 以上と Supabase プロジェクトが必要です。
 
 1. `npm ci` を実行し、`.env.example` を参考に `.env.local` に **`NEXT_PUBLIC_SUPABASE_URL` と `NEXT_PUBLIC_SUPABASE_ANON_KEY`** を設定します。公開可能なキーのみを Next.js に渡してください。
-2. Supabase の SQL Editor で [`supabase/schema.sql`](supabase/schema.sql) を実行します。テーブル、Auth ユーザー作成時のプロフィール補完、RLS、非公開 Storage バケット、コーデ保存用 RPC と AI 利用回数制限（機能ごとに 1 時間 10 回）を作ります。**既存の公開画像がある場合は先に下記の移行を実施**してください。SQL は既存環境にも再適用できます。
+2. Supabase の SQL Editor で [`supabase/schema.sql`](supabase/schema.sql) を実行します。テーブル、Auth ユーザー作成時のプロフィール補完、RLS と **authenticated ロールへの必要最小限のテーブル権限**、非公開 Storage バケット、コーデ保存用 RPC と AI 利用回数制限（機能ごとに 1 時間 10 回）を作ります。RLS ポリシーだけではテーブルの読み書き権限は付与されません。**既存の公開画像がある場合は先に下記の移行を実施**してください。SQL は既存環境にも再適用できます。
 3. Supabase Dashboard → Authentication → URL Configuration で公開アプリの Site URL と `https://<app-domain>/auth/callback`、`https://<app-domain>/auth/callback?next=/auth/reset-password` を Redirect URLs に登録します。ローカル開発時は `http://localhost:3000` の同じ 2 パスも登録します。Google / Apple を使う場合のみ各 OAuth provider を有効化してください。メール確認やパスワード再設定のリンクは、既定の PKCE メールフローではリンクを発行したブラウザで開いてください。別端末でも確認したい場合は Supabase のメールテンプレートを token_hash 方式に変更します（`/auth/callback` は `token_hash` と `type` にも対応）。
 4. Supabase Edge Function secrets に **`GEMINI_API_KEY`**（必要なら `GEMINI_MODEL`、既定値 `gemini-2.5-flash`）を設定し、`wardrobe-analyze` と `outfit-generate` をデプロイします。Supabase CLI を使う例:
 
@@ -46,6 +46,12 @@ npm run build           # 要 NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_AN
 ```
 
 `.github/workflows/ci.yml` は PR と main の push でこれらを実行します。CI のビルドはダミーの公開キーを使います。DB テストは PGlite 上で Supabase の Auth/Storage のテーブルを模したもので、**実際の Supabase ステージング環境での E2E テストはまだありません**。
+
+## 障害時の確認
+
+- 服・コーデの取得に失敗し、エラーコード `42501` が出る場合: `authenticated` にテーブル権限があるか確認し、`supabase/schema.sql` の権限付与を適用してください。RLS の所有者ポリシーとは別に必要です。アプリは SQL の詳細を画面には表示しません。
+- AI 解析やコーデ生成に失敗する場合: Supabase Dashboard の Edge Function ログで `wardrobe-analyze failed` / `outfit-generate failed` と `Gemini request failed with status` を確認してください。`provider-configuration`（HTTP 400/401/403/404）はリクエスト設定・API キーの有効性・モデルへのアクセスを、`provider-quota`（429）は Gemini 側の利用枠を、`timeout` / `provider-unavailable` は一時的な接続障害を確認します。Gemini の応答本文や API キーは画面にも Function のログにも出しません。`GEMINI_API_KEY` が「存在する」だけでは有効性は分かりません。
+- 既定の `gemini-2.5-flash` では単純な分類に不要な thinking を無効にし、JSON 出力のトークン予算を確保しています。無効な AI 応答や途中で切れた応答も区別して画面に表示します。失敗した AI 呼び出しも 1 時間あたりの利用回数に含まれます。
 
 ## デプロイと既知の制限
 

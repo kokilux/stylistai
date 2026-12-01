@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0"
-import { parseGeminiJson } from "./validation.ts"
+import { AIServiceError, generationConfig, parseGeminiResponse, providerError } from "./gemini.ts"
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -16,6 +16,15 @@ export function json(body: unknown, status = 200): Response {
 
 export function preflight(): Response {
   return new Response(null, { status: 204, headers: corsHeaders })
+}
+
+export function aiFailure(error: unknown, fallback: string, functionName: string): Response {
+  if (error instanceof AIServiceError) {
+    console.error(functionName, { reason: error.reason, status: error.status })
+    return json({ error: error.message }, error.status)
+  }
+  console.error(functionName, error instanceof Error ? error.message : "unknown error")
+  return json({ error: fallback }, 502)
 }
 
 export async function authenticatedClient(req: Request) {
@@ -39,22 +48,36 @@ export async function generateJson(parts: unknown[]): Promise<unknown> {
   const key = Deno.env.get("GEMINI_API_KEY")
   if (!key) throw new Error("GEMINI_API_KEY not configured")
   const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash"
-  const result = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 2048 },
-      }),
-      signal: AbortSignal.timeout(20_000),
-    },
-  )
-  if (!result.ok) {
-    console.error("Gemini request failed with status", result.status)
-    throw new Error("AI request failed")
+  let result: Response
+  try {
+    result = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: generationConfig(model) }),
+        signal: AbortSignal.timeout(20_000),
+      },
+    )
+  } catch (error) {
+    const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+    throw new AIServiceError(
+      timeout ? "AIサービスへの接続がタイムアウトしました。再試行してください" :
+        "AIサービスに接続できません。時間をおいて再試行してください",
+      503, timeout ? "timeout" : "network",
+    )
   }
-  const data = await result.json()
-  return parseGeminiJson(data.candidates?.[0]?.content?.parts?.[0]?.text)
+  if (!result.ok) {
+    // Log only the status. A provider response can include user content or
+    // credentials; never return it to the browser or log its body.
+    console.error("Gemini request failed with status", result.status)
+    throw providerError(result.status)
+  }
+  let data: unknown
+  try {
+    data = await result.json()
+  } catch {
+    throw new AIServiceError("AIから有効な応答が返りませんでした。再試行してください", 502, "invalid-json")
+  }
+  return parseGeminiResponse(data)
 }
