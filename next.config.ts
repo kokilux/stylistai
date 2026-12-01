@@ -15,10 +15,6 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  // AI エッジ関数用の最大ボディサイズ (画像アップロード対応)
-  serverRuntimeConfig: {
-    // 任意
-  },
 };
 
 export default nextConfig;
