@@ -46,18 +46,31 @@ export default function AuthPage() {
         setSuccess("ログインしました。リダイレクト中…")
         setTimeout(() => router.push("/wardrobe"), 1000)
       } else {
-        const { error: supabaseError } = await supabase.auth.signUp({
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
           email,
           password,
           options: {
             emailRedirectTo: `${window.location.origin}/auth/callback`,
           },
         })
-        if (supabaseError) throw supabaseError
-        setSuccess(
-          "アカウントを作成しました。メールを確認してログインしてください。"
-        )
-        setMode("signin")
+        if (signUpError) throw signUpError
+
+        // サインアップ成功後、自動的にログインを試行（mailer_autoconfirm が有効のため）
+        try {
+          const { error: signInError } = await supabase.auth.signInWithPassword({
+            email,
+            password,
+          })
+          if (signInError) throw signInError
+          setSuccess("アカウントを作成し、ログインしました。")
+          setTimeout(() => router.push("/wardrobe"), 1000)
+        } catch (signInErr: any) {
+          // 自動ログインに失敗してもサインアップ自体は成功
+          setSuccess(
+            "アカウントを作成しました。メールを確認してログインしてください。"
+          )
+          setMode("signin")
+        }
       }
     } catch (err: any) {
       let message = "認証に失敗しました"
