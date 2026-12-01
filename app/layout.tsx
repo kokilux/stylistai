@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
 import "./globals.css"
-import Nav from "@/components/nav"
 
 export const metadata: Metadata = {
   title: "stylistai — AI Personal Stylist & Digital Wardrobe",
@@ -21,10 +20,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="ja" suppressHydrationWarning>
-      <body>
-        <Nav />
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   )
 }

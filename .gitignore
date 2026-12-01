@@ -25,11 +25,12 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+# Never commit local credentials (including Supabase Edge Function secrets).
+.env
+.env.*
+!.env.example
+/supabase/.branches/
+/supabase/.temp/
 
 # vercel
 .vercel

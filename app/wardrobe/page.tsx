@@ -1,333 +1,265 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import Link from "next/link"
 import { createClient } from "@/lib/supabase/client"
-import {
-  Plus,
-  Camera,
-  Shirt,
-  Tag,
-  RefreshCw,
-  Image,
-  LayoutGrid,
-  AlertTriangle,
-  Sparkles,
-} from "lucide-react"
+import { invokeFunction } from "@/lib/supabase/functions"
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, signedImageUrls, storagePath, WARDROBE_BUCKET } from "@/lib/wardrobe-images"
+import { parseAnalysis, type Analysis } from "@/supabase/functions/_shared/validation"
+import { Plus, Camera, RefreshCw, LayoutGrid } from "lucide-react"
+
+type WardrobeItem = {
+  id: string
+  name: string
+  brand: string | null
+  category: string | null
+  sub_category: string | null
+  colors: Analysis["colors"] | null
+  image_url: string | null // bucket-relative path (older rows may contain public URLs)
+}
 
 export default function WardrobePage() {
   const supabase = createClient()
   const router = useRouter()
-  const [items, setItems] = useState<any[]>([])
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [items, setItems] = useState<WardrobeItem[]>([])
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
-  const [analysis, setAnalysis] = useState<any>(null)
   const [itemName, setItemName] = useState("")
+  const [brand, setBrand] = useState("")
   const [error, setError] = useState<string | null>(null)
-  const [mounted, setMounted] = useState(false)
   const [sessionUserId, setSessionUserId] = useState<string | null>(null)
 
+  const loadItems = useCallback(async (userId: string) => {
+    const { data, error } = await supabase.from("wardrobe_items")
+      .select("id, name, brand, category, sub_category, colors, image_url")
+      .order("created_at", { ascending: false })
+    if (error) throw error
+    const wardrobeItems = (data ?? []) as WardrobeItem[]
+    const urls = await signedImageUrls(
+      supabase, wardrobeItems.map((item) => item.image_url), userId,
+      process.env.NEXT_PUBLIC_SUPABASE_URL!
+    )
+    return { wardrobeItems, urls }
+  }, [supabase])
+
+  const refreshItems = async (userId: string) => {
+    const { wardrobeItems, urls } = await loadItems(userId)
+    setItems(wardrobeItems)
+    setImageUrls(urls)
+  }
+
   useEffect(() => {
-    setMounted(true)
-    loadData()
-  }, [])
+    let active = true
+    const load = async () => {
+      try {
+        // getUser verifies the token; refreshSession() needlessly rotates it on
+        // every visit and the old mounted-state closure prevented any load.
+        const { data: { user }, error: authError } = await supabase.auth.getUser()
+        if (!active) return
+        if (authError || !user) {
+          router.replace("/auth")
+          return
+        }
+        setSessionUserId(user.id)
+        const { wardrobeItems, urls } = await loadItems(user.id)
+        if (active) {
+          setItems(wardrobeItems)
+          setImageUrls(urls)
+        }
+      } catch (err: unknown) {
+        if (active) setError(err instanceof Error ? err.message : "データの取得に失敗しました")
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
+    return () => { active = false }
+  }, [loadItems, router, supabase])
 
-  const loadData = async () => {
-    if (!mounted) return
+  useEffect(() => {
+    return () => { if (preview) URL.revokeObjectURL(preview) }
+  }, [preview])
 
-    // セッションを強制リフレッシュ（クッキーからトークンを確実に取得）
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.refreshSession()
+  const clearFile = () => {
+    setFile(null)
+    setPreview(null)
+    setItemName("")
+    setBrand("")
+    if (fileInput.current) fileInput.current.value = ""
+  }
 
-    if (!mounted) return
-
-    if (sessionError || !sessionData.session) {
-      router.push("/auth")
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0]
+    setError(null)
+    if (!selected) return
+    if (!Object.hasOwn(IMAGE_TYPES, selected.type) || selected.size === 0 || selected.size > MAX_IMAGE_BYTES) {
+      clearFile()
+      setError("JPEG・PNG・WebP 形式の5MB以下の画像を選んでください")
       return
     }
-
-    // セッションユーザーIDをstateに保存（INSERT時に使用）
-    setSessionUserId(sessionData.session.user.id)
-    await fetchItems()
-  }
-
-  const fetchItems = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("wardrobe_items")
-        .select("*")
-        .order("created_at", { ascending: false })
-
-      if (!mounted) return
-
-      if (error) {
-        let message = "データの取得に失敗しました"
-        if (error.message?.includes("row-level security")) {
-          message =
-            "ログインセッションが無効です。もう一度ログインしてください。"
-        } else if (error.message) {
-          message = error.message
-        }
-        setError(message)
-        setLoading(false)
-        return
-      }
-      setItems(data || [])
-      setLoading(false)
-    } catch (err: any) {
-      if (!mounted) return
-      setError(err.message || "予期しないエラーが発生しました")
-      setLoading(false)
-    }
-  }
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0] || null
-    setFile(selectedFile)
-    if (selectedFile) {
-      setPreview(URL.createObjectURL(selectedFile))
-      setAnalysis(null)
-      setItemName("")
-    }
+    setFile(selected)
+    setPreview(URL.createObjectURL(selected))
   }
 
   const uploadItem = async () => {
-    if (!file || !preview) return
+    if (!file || !sessionUserId || uploading) return
     setUploading(true)
     setError(null)
-
+    let uploadedPath: string | null = null
     try {
-      const fileExt = file.name.split(".").pop()
-      const fileName = `${Date.now()}.${fileExt}`
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from("wardrobe-images")
-        .upload(fileName, file, { cacheControl: "3600", upsert: false })
-
+      if (!Object.hasOwn(IMAGE_TYPES, file.type) || file.size === 0 || file.size > MAX_IMAGE_BYTES) {
+        throw new Error("無効な画像です")
+      }
+      const path = `${sessionUserId}/${crypto.randomUUID()}.${IMAGE_TYPES[file.type]}`
+      const { error: uploadError } = await supabase.storage.from(WARDROBE_BUCKET)
+        .upload(path, file, { cacheControl: "3600", contentType: file.type, upsert: false })
       if (uploadError) throw uploadError
+      uploadedPath = path
 
-      const { data: urlData } = supabase.storage
-        .from("wardrobe-images")
-        .getPublicUrl(uploadData.path)
-
-      const { data: aiResult, error: aiError } = await supabase.functions.invoke(
-        "wardrobe-analyze",
-        { body: { imageUrl: urlData.publicUrl, fileName } }
-      )
-
-      if (aiError) throw aiError
-
-      const aiAnalysis = aiResult?.analysis || {}
-
-      if (!sessionUserId) throw new Error("ログインセッションが無効です。もう一度ログインしてください。")
-
+      const result = await invokeFunction<{ analysis: unknown }>("wardrobe-analyze", { imagePath: path })
+      const analysis = parseAnalysis(result?.analysis)
       const { error: insertError } = await supabase.from("wardrobe_items").insert({
         user_id: sessionUserId,
-        name: itemName || aiAnalysis.sub_category || "Untitled Item",
-        category: aiAnalysis.category || "other",
-        sub_category: aiAnalysis.sub_category || "",
-        colors: aiAnalysis.colors || [],
-        season: aiAnalysis.season || [],
-        occasion_tags: aiAnalysis.occasion_tags || [],
-        image_url: urlData.publicUrl,
-        clean_image_url: urlData.publicUrl,
-        ai_tags: aiAnalysis,
-        ai_confidence: aiAnalysis.ai_confidence || 0,
+        name: itemName.trim() || analysis.sub_category || "アイテム",
+        brand: brand.trim() || null,
+        category: analysis.category,
+        sub_category: analysis.sub_category,
+        colors: analysis.colors,
+        season: analysis.season,
+        occasion_tags: analysis.occasion_tags,
+        image_url: path,
+        ai_tags: analysis,
+        ai_confidence: analysis.ai_confidence,
       })
-
       if (insertError) throw insertError
-
-      setFile(null)
-      setPreview(null)
-      setAnalysis(null)
-      setItemName("")
-      setUploading(false)
-      await fetchItems()
-    } catch (err: any) {
-      setError(err.message || "アップロードに失敗しました")
+      uploadedPath = null // the DB row now owns the image
+      clearFile()
+      await refreshItems(sessionUserId)
+    } catch (err: unknown) {
+      let message = err instanceof Error ? err.message : "アップロードに失敗しました"
+      if (uploadedPath) {
+        const { error: cleanupError } = await supabase.storage.from(WARDROBE_BUCKET).remove([uploadedPath])
+        if (cleanupError) message += "（画像の後片付けにも失敗しました）"
+      }
+      setError(message)
+    } finally {
       setUploading(false)
     }
   }
 
-  const deleteItem = async (id: string) => {
-    if (!confirm("このアイテムを削除しますか？")) return
-    const { error } = await supabase.from("wardrobe_items").delete().eq("id", id)
+  const deleteItem = async (item: WardrobeItem) => {
+    if (!sessionUserId || !window.confirm("この服を削除しますか？保存済みコーデからも削除されます。")) return
+    setError(null)
+    const { error } = await supabase.from("wardrobe_items").delete().eq("id", item.id)
     if (error) {
       setError(error.message)
-    } else {
-      await fetchItems()
+      return
+    }
+    const path = storagePath(item.image_url, process.env.NEXT_PUBLIC_SUPABASE_URL!)
+    if (path?.startsWith(`${sessionUserId}/`)) {
+      const { error: removeError } = await supabase.storage.from(WARDROBE_BUCKET).remove([path])
+      if (removeError) setError("服は削除されましたが、画像の削除に失敗しました")
+    }
+    try {
+      await refreshItems(sessionUserId)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "データの再取得に失敗しました")
     }
   }
 
-  if (!mounted) return null
-
   return (
-    <div className="min-h-screen bg-background pt-20">
-      <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur border-b border-border">
-        <div className="max-w-4xl mx-auto px-4">
-          <div className="flex items-center justify-between h-16">
-            <Link
-              href="/"
-              className="flex items-center gap-2 font-bold text-xl text-foreground"
-            >
-              <Sparkles size={20} className="text-primary" />
-              stylistai
-            </Link>
-            <div className="flex items-center gap-4">
-              <Link
-                href="/outfits"
-                className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors"
-              >
-                <Shirt size={18} className="mr-1" />
-                AIコーデ
-              </Link>
-              <button
-                onClick={() => router.push("/auth")}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
-              >
-                ログアウト
-              </button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <div className="max-w-4xl mx-auto p-6 space-y-8">
+    <main className="min-h-screen bg-background pt-20">
+      <div className="max-w-5xl mx-auto p-6 space-y-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">デジタルワードローブ</h1>
-            <p className="text-muted-foreground text-sm">
-              持っている服を登録して、AIコーデの素材にしよう
-            </p>
+            <p className="text-muted-foreground text-sm">持っている服を登録して、AIコーデの素材にしよう</p>
           </div>
-          <button
-            onClick={() => document.getElementById("file-input")?.click()}
-            className="btn-primary flex items-center gap-2"
-          >
-            <Plus size={20} />
-            服を追加
+          <button onClick={() => fileInput.current?.click()} className="btn-primary flex items-center gap-2">
+            <Plus size={20} />服を追加
           </button>
           <input
-            id="file-input"
-            type="file"
-            accept="image/*"
-            onChange={handleFileChange}
-            className="hidden"
+            ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange} className="sr-only" aria-label="服の画像を選択"
           />
         </div>
 
-        {error && (
-          <div className="p-4 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-sm">
-            {error}
-          </div>
-        )}
+        {error && <div role="alert" className="p-4 rounded-xl bg-destructive/10 text-destructive text-sm">{error}</div>}
 
         {preview && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="col-span-1 md:col-span-1">
-              <div className="aspect-square rounded-xl border-2 border-dashed overflow-hidden relative bg-muted">
-                <img src={preview} alt="プレビュー" className="w-full h-full object-cover" />
-                {analysis && (
-                  <div className="absolute inset-0 bg-black/60 flex flex-col items-center justify-center text-white">
-                    <h3 className="font-bold mb-2">AI解析結果</h3>
-                    <div className="text-left space-y-2 text-sm">
-                      <p><strong>カテゴリ:</strong> {analysis.category}</p>
-                      <p><strong>種類:</strong> {analysis.sub_category}</p>
-                      <p><strong>色:</strong> {(analysis.colors as any[] || []).map((c: any) => c.name).join("、")}</p>
-                      <p><strong>シーズン:</strong> {(analysis.season as string[] || []).join("、")}</p>
-                      <p><strong>タグ:</strong> {(analysis.occasion_tags as string[] || []).join("、")}</p>
-                      <p><strong>確信度:</strong> {analysis.ai_confidence}%</p>
-                    </div>
-                  </div>
-                )}
-              </div>
+            <div className="aspect-square rounded-xl border-2 border-dashed overflow-hidden bg-muted">
+              <img src={preview} alt="選択した服のプレビュー" className="w-full h-full object-cover" />
             </div>
-            <div className="col-span-1 md:col-span-2 space-y-4">
-              <div className="card p-6">
-                <h2 className="font-semibold mb-4">アイテム情報</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium mb-1">アイテム名</label>
-                    <input
-                      type="text"
-                      value={itemName}
-                      onChange={(e) => setItemName(e.target.value)}
-                      className="w-full border rounded-lg px-3 py-2"
-                      placeholder="例: 白いコットンTシャツ"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-1">ブランド</label>
-                    <input
-                      type="text"
-                      className="w-full border rounded-lg px-3 py-2"
-                      placeholder="任意"
-                    />
-                  </div>
+            <div className="md:col-span-2 space-y-4">
+              <div className="card p-6 space-y-4">
+                <h2 className="font-semibold">アイテム情報</h2>
+                <div>
+                  <label htmlFor="item-name" className="block text-sm font-medium mb-1">アイテム名</label>
+                  <input id="item-name" type="text" maxLength={100} value={itemName}
+                    onChange={(e) => setItemName(e.target.value)} className="input" placeholder="例: 白いコットンTシャツ" />
+                </div>
+                <div>
+                  <label htmlFor="brand" className="block text-sm font-medium mb-1">ブランド（任意）</label>
+                  <input id="brand" type="text" maxLength={100} value={brand}
+                    onChange={(e) => setBrand(e.target.value)} className="input" />
                 </div>
               </div>
               <div className="flex gap-3">
-                <button
-                  onClick={uploadItem}
-                  disabled={uploading || !file}
-                  className="btn-primary flex-1 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {uploading ? (
-                    <RefreshCw size={18} className="animate-spin" />
-                  ) : (
-                    <Camera size={18} />
-                  )}
+                <button onClick={uploadItem} disabled={uploading || !sessionUserId}
+                  className="btn-primary flex-1 gap-2">
+                  {uploading ? <RefreshCw size={18} className="animate-spin" /> : <Camera size={18} />}
                   {uploading ? "アップロード中…" : "AI解析して保存"}
                 </button>
-                <button
-                  onClick={() => { setFile(null); setPreview(null); setAnalysis(null); setItemName("") }}
-                  className="btn-outline flex-1"
-                >
-                  キャンセル
-                </button>
+                <button onClick={clearFile} disabled={uploading} className="btn-outline flex-1">キャンセル</button>
               </div>
             </div>
           </div>
         )}
 
-        <div>
+        <section aria-label="マイワードローブ">
           <h2 className="text-lg font-semibold mb-4">マイワードローブ ({items.length}件)</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-            {items.map((item) => (
-              <div key={item.id} className="card p-3 group relative cursor-pointer">
-                <div className="aspect-square rounded-xl overflow-hidden mb-3 relative">
-                  <img src={item.image_url} alt={item.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" />
-                  <button
-                    onClick={(e) => { e.stopPropagation(); deleteItem(item.id) }}
-                    className="absolute top-2 right-2 bg-black/50 text-white rounded-full p-1 hover:bg-black/70 transition"
-                  >
-                    ✕
-                  </button>
-                  <div className="absolute bottom-2 left-2 bg-black/50 text-white text-xs rounded px-2 py-1">
-                    {item.category}
+          {loading ? <p role="status">読み込み中…</p> : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              {items.map((item) => {
+                const path = storagePath(item.image_url, process.env.NEXT_PUBLIC_SUPABASE_URL!)
+                return (
+                  <div key={item.id} className="card p-3 group relative">
+                    <div className="aspect-square rounded-xl overflow-hidden mb-3 relative bg-muted">
+                      {path && imageUrls[path] ? (
+                        <img src={imageUrls[path]} alt={item.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      ) : <div className="h-full flex items-center justify-center text-xs text-muted-foreground">画像なし</div>}
+                      <button onClick={() => deleteItem(item)} aria-label={`${item.name}を削除`}
+                        className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1">✕</button>
+                      <div className="absolute bottom-2 left-2 bg-black/60 text-white text-xs rounded px-2 py-1">
+                        {item.category || "other"}
+                      </div>
+                    </div>
+                    <h3 className="font-medium truncate">{item.name}</h3>
+                    <p className="text-xs text-muted-foreground truncate">{item.sub_category || ""}</p>
+                    <div className="flex gap-1 mt-2">
+                      {(item.colors ?? []).slice(0, 3).map((color, index) => (
+                        <span key={index} className="w-2 h-2 rounded-full" title={color.name}
+                          style={{ backgroundColor: color.hex || "#ccc" }} />
+                      ))}
+                    </div>
                   </div>
+                )
+              })}
+              {items.length === 0 && (
+                <div className="col-span-full text-center py-16 text-muted-foreground">
+                  <LayoutGrid size={48} className="mx-auto mb-4 opacity-30" />
+                  <p>まだアイテムがありません。まずは服を追加しましょう。</p>
                 </div>
-                <h3 className="font-medium truncate">{item.name}</h3>
-                <p className="text-xs text-muted-foreground truncate">{item.sub_category || ""}</p>
-                <div className="flex gap-1 mt-2">
-                  {(item.colors as any[] || []).slice(0, 3).map((c: any, i: number) => (
-                    <span key={i} className="w-2 h-2 rounded-full" style={{ backgroundColor: c.hex || "#ccc" }}></span>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {items.length === 0 && (
-              <div className="col-span-full text-center py-16 text-muted-foreground">
-                <LayoutGrid size={48} className="mx-auto mb-4 opacity-30" />
-                <p className="text-lg">まだアイテムがありません</p>
-                <p className="text-sm">まずは服を追加して、AIコーデの素材を集めましょう</p>
-              </div>
-            )}
-          </div>
-        </div>
+              )}
+            </div>
+          )}
+        </section>
       </div>
-    </div>
+    </main>
   )
 }
