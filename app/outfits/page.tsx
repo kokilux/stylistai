@@ -16,6 +16,7 @@ export default function OutfitsPage() {
   const [selectedOutfit, setSelectedOutfit] = useState<any>(null)
   const [error, setError] = useState<string | null>(null)
   const mountedRef = useRef(true)
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -31,6 +32,9 @@ export default function OutfitsPage() {
         router.push("/auth")
         return
       }
+
+      // セッションユーザーIDをstateに保存（INSERT時に使用）
+      setSessionUserId(sessionData.session.user.id)
       fetchWardrobe()
       fetchOutfits()
     }
@@ -115,14 +119,12 @@ export default function OutfitsPage() {
 
     setGenerating(true)
     try {
-      // ログインユーザーIDを取得（RLS ポリシー user_id = auth.uid() を満たすため必須）
-      const { data: userData } = await supabase.auth.getUser()
-      if (!userData?.user) throw new Error("ログインユーザーが特定できませんでした")
+      if (!sessionUserId) throw new Error("ログインセッションが無効です。もう一度ログインしてください。")
 
       const { data: outfitData, error: outfitError } = await supabase
         .from("outfits")
         .insert({
-          user_id: userData.user.id,
+          user_id: sessionUserId,
           name: aiOutfit.outfit_name || "AI生成コーデ",
           occasion: aiOutfit.occasion || "",
           is_ai_generated: true,
