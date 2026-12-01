@@ -18,15 +18,23 @@ export default function WardrobePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    const checkAuth = async () => {
+    let mounted = true
+
+    const checkAuthAndFetch = async () => {
       const { data } = await supabase.auth.getSession()
+      if (!mounted) return
       if (!data.session) {
         router.push("/auth")
         return
       }
+      fetchItems()
     }
-    checkAuth()
-    fetchItems()
+
+    checkAuthAndFetch()
+
+    return () => {
+      mounted = false
+    }
   }, [])
 
   const fetchItems = async () => {
@@ -122,7 +130,7 @@ export default function WardrobePage() {
   if (loading) return <div className="flex items-center justify-center h-64">読み込み中...</div>
 
   return (
-    <div className="max-w-4xl mx-auto p-6 space-y-8">
+    <div className="max-w-4xl mx-auto p-6 space-y-8 pt-20">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">デジタルワードローブ</h1>
