@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.120.0"
-import { AIServiceError, generationConfig, parseGeminiResponse, providerError } from "./gemini.ts"
+import { AIServiceError, DEFAULT_GEMINI_MODEL, generationConfig, parseGeminiResponse, providerError } from "./gemini.ts"
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,7 +47,7 @@ export async function authenticatedClient(req: Request) {
 export async function generateJson(parts: unknown[]): Promise<unknown> {
   const key = Deno.env.get("GEMINI_API_KEY")
   if (!key) throw new Error("GEMINI_API_KEY not configured")
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash"
+  const model = Deno.env.get("GEMINI_MODEL") || DEFAULT_GEMINI_MODEL
   let result: Response
   try {
     result = await fetch(
@@ -55,7 +55,7 @@ export async function generateJson(parts: unknown[]): Promise<unknown> {
       {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: generationConfig(model) }),
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: generationConfig() }),
         signal: AbortSignal.timeout(20_000),
       },
     )
