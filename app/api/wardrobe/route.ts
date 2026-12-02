@@ -19,7 +19,7 @@ export async function GET() {
   }
 
   const { data, error, status } = await supabase.from("wardrobe_items")
-    .select("id, name, brand, category, sub_category, colors, image_url")
+    .select("id, name, brand, category, sub_category, colors, image_url, ai_tags")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
   if (error) {

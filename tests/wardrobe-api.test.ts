@@ -34,6 +34,7 @@ it("queries only the authenticated owner's rows and never caches signed URLs", a
   expect(response.status).toBe(200)
   expect(response.headers.get("cache-control")).toBe("private, no-store")
   expect(mocks.from).toHaveBeenCalledWith("wardrobe_items")
+  expect(mocks.select).toHaveBeenCalledWith("id, name, brand, category, sub_category, colors, image_url, ai_tags")
   expect(mocks.eq).toHaveBeenCalledWith("user_id", userId)
   expect(mocks.signedImageUrls).toHaveBeenCalledWith(expect.anything(), [`${userId}/a.jpg`],
     userId, "https://example.supabase.co")
