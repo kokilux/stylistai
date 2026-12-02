@@ -1,5 +1,9 @@
 import { parseGeminiJson } from "./validation.ts"
 
+// 2.5 Flash is deprecated and access for new keys is limited. Google's
+// recommended replacement supports image input and JSON output.
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
 // Do not expose the provider's response body (which may contain request details)
 // or API credentials to the browser. Safe reason codes/statuses are logged by
 // the calling Function; localized messages tell users what action to take.
@@ -14,15 +18,12 @@ export class AIServiceError extends Error {
   }
 }
 
-export function generationConfig(model: string) {
-  return {
-    responseMimeType: "application/json",
-    maxOutputTokens: 4096,
-    // Gemini 2.5 Flash thinks by default. Its thinking tokens count against
-    // maxOutputTokens, leaving no JSON on simple image classifications.
-    // Other models (notably 2.5 Pro) may not allow a zero thinking budget.
-    ...(/^gemini-2\.5-flash(?:-|$)/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
-  }
+export function generationConfig() {
+  // Gemini 3.5 Flash-Lite defaults to MINIMAL thinking. Do not send the 2.5
+  // thinkingBudget: 0 setting: it is not portable when a deprecated model is
+  // transparently routed to a 3.x model. Leave any custom model's default
+  // thinking level intact rather than guessing which levels it supports.
+  return { responseMimeType: "application/json", maxOutputTokens: 4096 }
 }
 
 export function providerError(status: number): AIServiceError {
@@ -30,7 +31,9 @@ export function providerError(status: number): AIServiceError {
     return new AIServiceError("AIサービスの利用枠に達しました。時間をおいて再試行してください", 429, "provider-quota")
   }
   if (status >= 400 && status < 500 && status !== 408) {
-    return new AIServiceError("AIサービスの設定に問題があります。管理者に連絡してください", 503, "provider-configuration")
+    // HTTP status alone is safe to share and distinguishes bad request (400),
+    // invalid/restricted key (401/403), and unavailable model (404).
+    return new AIServiceError(`AIサービスの設定に問題があります（提供元 HTTP ${status}）。管理者に連絡してください`, 503, "provider-configuration")
   }
   return new AIServiceError("AIサービスが一時的に利用できません。時間をおいて再試行してください", 503, "provider-unavailable")
 }

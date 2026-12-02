@@ -1,15 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { AIServiceError, generationConfig, parseGeminiResponse, providerError } from "@/supabase/functions/_shared/gemini"
+import { AIServiceError, DEFAULT_GEMINI_MODEL, generationConfig, parseGeminiResponse, providerError } from "@/supabase/functions/_shared/gemini"
 
 describe("Gemini responses and failures", () => {
-  it("disables default thinking for 2.5 Flash so image JSON has an output budget", () => {
-    expect(generationConfig("gemini-2.5-flash")).toEqual({
-      responseMimeType: "application/json", maxOutputTokens: 4096,
-      thinkingConfig: { thinkingBudget: 0 },
-    })
-    expect(generationConfig("gemini-2.5-flash-lite")).toHaveProperty("thinkingConfig.thinkingBudget", 0)
-    expect(generationConfig("gemini-2.5-pro")).not.toHaveProperty("thinkingConfig")
-    expect(generationConfig("gemini-2.0-flash")).not.toHaveProperty("thinkingConfig")
+  it("targets a current image/JSON model with a compatible generation config", () => {
+    expect(DEFAULT_GEMINI_MODEL).toBe("gemini-3.5-flash-lite")
+    expect(generationConfig()).toEqual({ responseMimeType: "application/json", maxOutputTokens: 4096 })
+    expect(generationConfig()).not.toHaveProperty("thinkingConfig.thinkingBudget")
   })
 
   it("uses the answer part, not thinking or other non-text parts", () => {
@@ -39,6 +35,9 @@ describe("Gemini responses and failures", () => {
   it("distinguishes provider configuration, quota and temporary errors", () => {
     expect(providerError(403)).toMatchObject({ reason: "provider-configuration", status: 503 })
     expect(providerError(404)).toMatchObject({ reason: "provider-configuration", status: 503 })
+    expect(providerError(400).message).toContain("HTTP 400")
+    expect(providerError(403).message).toContain("HTTP 403")
+    expect(providerError(404).message).toContain("HTTP 404")
     expect(providerError(429)).toMatchObject({ reason: "provider-quota", status: 429 })
     expect(providerError(503)).toMatchObject({ reason: "provider-unavailable", status: 503 })
     expect(providerError(403).message).not.toContain("key")

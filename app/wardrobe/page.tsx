@@ -19,6 +19,12 @@ type WardrobeItem = {
   image_url: string | null // bucket-relative path (older rows may contain public URLs)
 }
 
+type WardrobeResult = {
+  wardrobeItems: WardrobeItem[]
+  urls: Record<string, string>
+  warning?: string
+}
+
 export default function WardrobePage() {
   const supabase = createClient()
   const router = useRouter()
@@ -34,23 +40,55 @@ export default function WardrobePage() {
   const [error, setError] = useState<string | null>(null)
   const [sessionUserId, setSessionUserId] = useState<string | null>(null)
 
-  const loadItems = useCallback(async (userId: string) => {
-    const { data, error } = await supabase.from("wardrobe_items")
+  const loadItems = useCallback(async (userId: string): Promise<WardrobeResult> => {
+    const { data, error, status } = await supabase.from("wardrobe_items")
       .select("id, name, brand, category, sub_category, colors, image_url")
       .order("created_at", { ascending: false })
-    if (error) throw error
+    if (error) {
+      // Postgrest-js represents browser fetch/CORS failures as { code: "",
+      // status: 0 }. Auth and Storage can still work when REST is blocked in
+      // the browser. Retry this read via a same-origin, RLS-protected route.
+      if (status === 0) {
+        let response: Response
+        try {
+          response = await fetch("/api/wardrobe", { cache: "no-store" })
+        } catch {
+          throw new Error("データ取得サーバーに接続できません。通信状態を確認してください")
+        }
+        const body: unknown = await response.json().catch(() => null)
+        if (!response.ok) {
+          const message = body && typeof body === "object" && "error" in body &&
+            typeof body.error === "string" ? body.error :
+            `ワードローブの取得に失敗しました（サーバー HTTP ${response.status}）`
+          throw new Error(message)
+        }
+        if (!body || typeof body !== "object" || !("wardrobeItems" in body) ||
+            !Array.isArray(body.wardrobeItems) || !("urls" in body) ||
+            !body.urls || typeof body.urls !== "object" || Array.isArray(body.urls)) {
+          throw new Error("データ取得サーバーの応答を確認できませんでした")
+        }
+        return body as WardrobeResult
+      }
+      throw new Error(errorMessage(error, `ワードローブの取得に失敗しました（HTTP ${status}）`))
+    }
     const wardrobeItems = (data ?? []) as WardrobeItem[]
-    const urls = await signedImageUrls(
-      supabase, wardrobeItems.map((item) => item.image_url), userId,
-      process.env.NEXT_PUBLIC_SUPABASE_URL!
-    )
-    return { wardrobeItems, urls }
+    try {
+      const urls = await signedImageUrls(
+        supabase, wardrobeItems.map((item) => item.image_url), userId,
+        process.env.NEXT_PUBLIC_SUPABASE_URL!
+      )
+      return { wardrobeItems, urls }
+    } catch {
+      // Image signing failing must not hide the wardrobe names and counts.
+      return { wardrobeItems, urls: {}, warning: "画像の表示用URLを取得できませんでした" }
+    }
   }, [supabase])
 
   const refreshItems = async (userId: string) => {
-    const { wardrobeItems, urls } = await loadItems(userId)
+    const { wardrobeItems, urls, warning } = await loadItems(userId)
     setItems(wardrobeItems)
     setImageUrls(urls)
+    setError(warning ?? null)
   }
 
   useEffect(() => {
@@ -66,10 +104,11 @@ export default function WardrobePage() {
           return
         }
         setSessionUserId(user.id)
-        const { wardrobeItems, urls } = await loadItems(user.id)
+        const { wardrobeItems, urls, warning } = await loadItems(user.id)
         if (active) {
           setItems(wardrobeItems)
           setImageUrls(urls)
+          setError(warning ?? null)
         }
       } catch (err: unknown) {
         if (active) setError(errorMessage(err, "データの取得に失敗しました"))

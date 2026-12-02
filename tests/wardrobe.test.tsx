@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import WardrobePage from "@/app/wardrobe/page"
 
@@ -29,6 +29,8 @@ beforeEach(() => {
   })
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe("wardrobe load and upload", () => {
   it("loads items immediately on mount instead of waiting forever", async () => {
     render(<WardrobePage />)
@@ -39,10 +41,46 @@ describe("wardrobe load and upload", () => {
   })
 
   it("shows a useful error rather than a generic fetch failure on missing table grants", async () => {
-    mocks.order.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for table wardrobe_items" } })
+    mocks.order.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for table wardrobe_items" }, status: 403 })
     render(<WardrobePage />)
     expect(await screen.findByRole("alert")).toHaveTextContent("データへのアクセス権がありません")
     expect(screen.getByRole("alert")).not.toHaveTextContent("permission denied for table")
+  })
+
+  it("recovers when the browser cannot reach REST by reading through the same-origin server", async () => {
+    mocks.order.mockResolvedValue({ data: null, error: { code: "", message: "TypeError: Failed to fetch" }, status: 0 })
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      wardrobeItems: [{ id: "1", name: "サーバーから取得", image_url: null }], urls: {},
+    }), { status: 200 }))
+    vi.stubGlobal("fetch", fetchMock)
+    render(<WardrobePage />)
+    expect(await screen.findByText("サーバーから取得")).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledWith("/api/wardrobe", { cache: "no-store" })
+    expect(mocks.createSignedUrls).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("shows the safe server error instead of a generic error when the fallback also fails", async () => {
+    mocks.order.mockResolvedValue({ data: null, error: { code: "", message: "TypeError: Failed to fetch" }, status: 0 })
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      error: "ワードローブの取得に失敗しました（エラーコード: PGRST200）",
+    }), { status: 502 })))
+    render(<WardrobePage />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("PGRST200")
+  })
+
+  it("displays a safe HTTP status for an unknown REST error", async () => {
+    mocks.order.mockResolvedValue({ data: null, error: { message: "private gateway response" }, status: 502 })
+    render(<WardrobePage />)
+    expect(await screen.findByRole("alert")).toHaveTextContent("ワードローブの取得に失敗しました（HTTP 502）")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("private gateway response")
+  })
+
+  it("still shows garment names if signing the photos fails", async () => {
+    mocks.createSignedUrls.mockResolvedValue({ data: null, error: new Error("Storage unavailable") })
+    render(<WardrobePage />)
+    expect(await screen.findByText("青いシャツ")).toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("画像の表示用URLを取得できませんでした")
   })
 
   it("rejects unsupported files before uploading", async () => {
